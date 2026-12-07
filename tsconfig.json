@@ -12,6 +12,13 @@
 		"module": "esnext",
 		"moduleResolution": "bundler",
 		"noImplicitAny": true,
+		// Storybook 11 points the types of `storybook/theming` at the node-side
+		// `create` entry, which has no `styled` or `ThemeProvider`. Browser code
+		// (the manager and the preview) gets the emotion entry at runtime, so it
+		// type-checks against that one.
+		"paths": {
+			"storybook/theming": ["./node_modules/storybook/dist/theming/emotion.d.ts"]
+		},
 		"rootDir": "./",
 		"skipLibCheck": true,
 		"target": "ES2020"
