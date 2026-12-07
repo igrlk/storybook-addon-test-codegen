@@ -4,10 +4,10 @@ import React from 'react';
 import { useState } from 'react';
 import { createElement } from 'react-syntax-highlighter';
 import {
-	IconButton,
+	Button,
 	SyntaxHighlighter,
-	TooltipNote,
-	WithTooltip,
+	Tooltip,
+	TooltipProvider,
 } from 'storybook/internal/components';
 import { styled } from 'storybook/theming';
 import type {
@@ -59,12 +59,12 @@ const CopyIconContainer = styled.div({
 	zIndex: 1,
 });
 
-const WarningButton = styled(IconButton)(({ theme }) => ({
+const WarningButton = styled(Button)({
 	padding: 0,
 	width: 20,
 	height: 20,
 	marginRight: 4,
-}));
+});
 
 const WarningIcon = styled(AlertIcon)(({ theme }) => ({
 	color: theme.color.warning,
@@ -103,33 +103,28 @@ export function CodeBlock({
 				{name}
 
 				<CopyIconContainer>
-					<WithTooltip
-						placement={'top'}
-						as="div"
-						hasChrome={false}
-						trigger="hover"
-						tooltip={<TooltipNote note="Copy" />}
-					>
-						<IconButton
-							onClick={() =>
-								navigator.clipboard.writeText(code).then(() => {
-									setIsCopied(true);
-									if (copiedTimeoutId) {
-										clearTimeout(copiedTimeoutId);
-									}
+					<Button
+						ariaLabel="Copy"
+						padding="small"
+						variant="ghost"
+						onClick={() =>
+							navigator.clipboard.writeText(code).then(() => {
+								setIsCopied(true);
+								if (copiedTimeoutId) {
+									clearTimeout(copiedTimeoutId);
+								}
 
-									setCopiedTimeoutId(
-										setTimeout(() => {
-											setIsCopied(false);
-											setCopiedTimeoutId(null);
-										}, 2000),
-									);
-								})
-							}
-						>
-							{isCopied ? <CheckIcon size={16} /> : <CopyIcon size={16} />}
-						</IconButton>
-					</WithTooltip>
+								setCopiedTimeoutId(
+									setTimeout(() => {
+										setIsCopied(false);
+										setCopiedTimeoutId(null);
+									}, 2000),
+								);
+							})
+						}
+					>
+						{isCopied ? <CheckIcon size={16} /> : <CopyIcon size={16} />}
+					</Button>
 				</CopyIconContainer>
 			</Label>
 
@@ -289,13 +284,23 @@ export function WarningExplanation({ warning }: { warning: Warning }) {
 
 function WarningIndicator({ warning }: { warning: Warning }) {
 	return (
-		<WithTooltip
-			trigger="hover"
-			tooltip={<WarningExplanation warning={warning} />}
+		<TooltipProvider
+			tooltip={
+				<Tooltip hasChrome padding={0}>
+					<WarningExplanation warning={warning} />
+				</Tooltip>
+			}
 		>
-			<WarningButton>
+			{/* `aria-label`, not `ariaLabel`: a Button with `ariaLabel` adds its own tooltip, which on
+			    Storybook 10 keeps the explanation from opening even with `disableAllTooltips`. */}
+			<WarningButton
+				ariaLabel={false}
+				aria-label={warningToRender[warning].title}
+				padding="small"
+				variant="ghost"
+			>
 				<WarningIcon />
 			</WarningButton>
-		</WithTooltip>
+		</TooltipProvider>
 	);
 }

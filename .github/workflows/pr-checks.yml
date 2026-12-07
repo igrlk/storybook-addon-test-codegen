@@ -25,5 +25,54 @@ jobs:
         if: always()
         with:
           name: playwright-report
-          path: packages/platform-e2e/playwright-report/
+          path: playwright-report/
+          retention-days: 7
+
+  # The dev dependencies are on Storybook 11. This job runs the checks on the
+  # Storybook 10 releases the addon supports: the lowest one, which has the
+  # components the panel uses, and the latest. There the unit tests cover the
+  # Babel saver (save-story-babel.ts), and e2e covers the panel and its
+  # tooltips. The addon is built before the swap, as it is published: built on
+  # Storybook 11.
+  storybook-10:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        storybook: ['10.1.0', '10']
+
+    name: Storybook ${{ matrix.storybook }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Dependencies
+        uses: ./.github/actions/install-dependencies
+
+      - name: Build the addon on Storybook 11
+        run: pnpm build
+
+      - name: Install Storybook ${{ matrix.storybook }}
+        run: pnpm add -D storybook@${{ matrix.storybook }} @storybook/react-vite@${{ matrix.storybook }} @storybook/addon-docs@${{ matrix.storybook }}
+
+      - name: Install Playwright
+        run: pnpm playwright install
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Build Storybook
+        run: pnpm tailwind && pnpm build-storybook
+
+      - name: E2E tests
+        run: pnpm pr:check:e2e
+
+      - name: Upload Playwright report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report-storybook-${{ matrix.storybook }}
+          path: playwright-report/
           retention-days: 7

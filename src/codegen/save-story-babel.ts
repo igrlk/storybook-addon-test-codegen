@@ -183,7 +183,14 @@ export const updateArgsInCsfFile = async (
 	});
 };
 
-type In = ReturnType<CsfFile['parse']>;
+/**
+ * A parsed CsfFile of the Babel csf-tools: they keep the file's AST in `_ast`
+ * and hand out Babel nodes, where the Storybook 11 types say ESTree.
+ */
+type In = Omit<ReturnType<CsfFile['parse']>, '_storyExports'> & {
+	_ast: t.File;
+	_storyExports: Record<string, t.VariableDeclarator | t.FunctionDeclaration>;
+};
 
 export const duplicateStoryWithNewName = (
 	csfFile: In,
@@ -399,7 +406,8 @@ export const updateImportsInCsfFile = async (
 };
 
 export const babelStorySaver: StorySaver = {
-	edit(csf) {
+	edit(parsed) {
+		const csf = parsed as In;
 		// The copies a save made, which `csf._storyExports` does not list.
 		const copies = new Map<string, t.VariableDeclarator>();
 		const storyNode = (exportName: string): t.Node =>
@@ -418,7 +426,7 @@ export const babelStorySaver: StorySaver = {
 				updatePlayInCsfFile(storyNode(exportName), play),
 			addImports: (imports) => updateImportsInCsfFile(csf._ast, imports),
 			print: (newStoryName) =>
-				removeExtraNewlines(printCsf(csf).code, newStoryName),
+				removeExtraNewlines(printCsf(parsed).code, newStoryName),
 		};
 	},
 };

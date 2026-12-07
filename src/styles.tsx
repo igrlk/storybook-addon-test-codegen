@@ -23,6 +23,7 @@ export const SubnavWrapper = styled.div(({ theme }) => ({
 }));
 
 export const StyledSubnav = styled.nav(({ theme }) => ({
+	flex: 1,
 	height: 40,
 	display: 'flex',
 	alignItems: 'center',
@@ -35,7 +36,8 @@ export const StyledButton = styled(Button)(({ theme }) => ({
 	borderRadius: 4,
 	padding: '6px 8px',
 	color: theme.textMutedColor,
-	'&:not(:disabled)': {
+	// Later Storybook 10 releases and 11 mark a disabled Button with aria-disabled, not the attribute.
+	'&:not(:disabled):not([aria-disabled="true"])': {
 		'&:hover,&:focus-visible': {
 			color: theme.color.secondary,
 		},

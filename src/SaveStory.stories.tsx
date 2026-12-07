@@ -38,6 +38,9 @@ export const DisabledInProduction: Story = {
 	args: { state: 'button', isDevelopment: false },
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
+		// Storybook's tooltips open on hover only once the pointer has moved, and
+		// hover() enters the button before it moves, so move over the canvas first.
+		await userEvent.hover(canvasElement);
 		await userEvent.hover(await canvas.findByText('Save to story'));
 
 		const body = within(canvasElement.ownerDocument.body);

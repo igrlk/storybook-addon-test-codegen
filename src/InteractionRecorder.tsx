@@ -88,10 +88,11 @@ export const InteractionRecorderView = ({
 	return (
 		<Container ref={containerRef}>
 			<SubnavWrapper>
-				<Bar>
+				{/* Storybook 10.1+ Bar pads an inner row, and on 11 paints its own background; the wrapper and the nav do both. */}
+				<Bar backgroundColor="transparent" innerStyle={{ paddingInline: 0 }}>
 					<StyledSubnav>
 						<Group>
-							<StyledButton onClick={onToggleRecording}>
+							<StyledButton ariaLabel={false} onClick={onToggleRecording}>
 								<StyledButtonBigContent isHidden={isRecording}>
 									<RecordIcon isRecording={false} />
 									Start recording
@@ -103,6 +104,7 @@ export const InteractionRecorderView = ({
 							</StyledButton>
 
 							<AssertionButton
+								ariaLabel={false}
 								disabled={!isRecording}
 								onClick={onToggleAsserting}
 								isAsserting={isAsserting}
@@ -111,7 +113,11 @@ export const InteractionRecorderView = ({
 								{isAsserting ? 'Choose element' : 'Add assertion'}
 							</AssertionButton>
 
-							<StyledButton onClick={onReset} disabled={!code.play.length}>
+							<StyledButton
+								ariaLabel={false}
+								onClick={onReset}
+								disabled={!code.play.length}
+							>
 								<DeleteIcon />
 								Reset
 							</StyledButton>
