@@ -1,3 +1,33 @@
+# v4.0.0 (Mon Dec 07 2026)
+
+#### 💥 Breaking Change
+
+- feat!: run on Storybook 11 and require Storybook 10.1 [#66](https://github.com/igrlk/storybook-addon-test-codegen/pull/66) ([@igrlk](https://github.com/igrlk))
+
+#### 🐛 Bug Fix
+
+- fix: support the Storybook 11 csf-tools API and keep Storybook 10 [#63](https://github.com/igrlk/storybook-addon-test-codegen/pull/63) ([@kasperpeulen](https://github.com/kasperpeulen))
+- ci: run UI Verify on pull requests from forks [#64](https://github.com/igrlk/storybook-addon-test-codegen/pull/64) ([@igrlk](https://github.com/igrlk))
+- chore: swap hosted Storybook to UI Verify, drop Pages deploy [#62](https://github.com/igrlk/storybook-addon-test-codegen/pull/62) ([@igrlk](https://github.com/igrlk))
+- ci: upload only changed stories to UI Verify [#61](https://github.com/igrlk/storybook-addon-test-codegen/pull/61) ([@igrlk](https://github.com/igrlk))
+- Document visual testing with UI Verify in the README [#60](https://github.com/igrlk/storybook-addon-test-codegen/pull/60) ([@igrlk](https://github.com/igrlk))
+- Run the visual check on push to main [#59](https://github.com/igrlk/storybook-addon-test-codegen/pull/59) ([@igrlk](https://github.com/igrlk))
+- Add dark-mode coverage and the interaction overlays [#58](https://github.com/igrlk/storybook-addon-test-codegen/pull/58) ([@igrlk](https://github.com/igrlk))
+- Expand UI Verify coverage to the save control, recorder panel, and warnings [#57](https://github.com/igrlk/storybook-addon-test-codegen/pull/57) ([@igrlk](https://github.com/igrlk))
+- Add visual regression testing with UI Verify [#56](https://github.com/igrlk/storybook-addon-test-codegen/pull/56) ([@igrlk](https://github.com/igrlk))
+
+#### ⚠️ Pushed to `main`
+
+- Tag the UI Verify links with UTM parameters so signups from this README are attributed ([@igrlk](https://github.com/igrlk))
+- docs: move UI Verify section to the top with logo ([@igrlk](https://github.com/igrlk))
+
+#### Authors: 2
+
+- Igor Luchenkov ([@igrlk](https://github.com/igrlk))
+- Kasper Peulen ([@kasperpeulen](https://github.com/kasperpeulen))
+
+---
+
 # v3.0.4 (Sun Jul 19 2026)
 
 #### 🐛 Bug Fix
