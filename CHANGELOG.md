@@ -1,3 +1,15 @@
+# v4.1.0 (Tue Dec 08 2026)
+
+#### 🚀 Enhancement
+
+- fix: save to story from a CSF Factories test entry [#67](https://github.com/igrlk/storybook-addon-test-codegen/pull/67) ([@igrlk](https://github.com/igrlk))
+
+#### Authors: 1
+
+- Igor Luchenkov ([@igrlk](https://github.com/igrlk))
+
+---
+
 # v4.0.0 (Mon Dec 07 2026)
 
 #### 💥 Breaking Change
