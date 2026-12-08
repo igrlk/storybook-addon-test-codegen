@@ -117,14 +117,13 @@ If you're using CSF Next syntax with `definePreview` and `defineMain`, you'll ne
 import {defineMain} from '@storybook/your-framework/node';
 export default defineMain({
 	// ...
-	addons: ['storybook-addon-codegen'],
+	addons: ['storybook-addon-test-codegen'],
 });
 ```
 
 2. The `.storybook/preview.ts` file:
 ```tsx
-import addonCodegen from 'storybook-addon-codegen';
-import {definePreview} from '@storybook/react-vite';
+import addonCodegen from 'storybook-addon-test-codegen';
 // Replace your-framework with the framework you are using (e.g., react-webpack5, vue3-vite)
 import {definePreview} from '@storybook/your-framework';
 
@@ -136,7 +135,7 @@ export default definePreview({
 
 #### Recording on a test
 
-Tests added with `story.test()` show up in the sidebar under their story, and you can record on them too. "Save to story" from a test saves to its parent story. By default, it saves a new story named after the test, copied from the parent (if a story with that name already exists, that story is updated instead). Type the parent's name to update the parent instead: its `play`, and its `args` if you changed any controls. Its tests run that `play` with those `args` before their own body. The addon never writes or changes `.test()` calls. A recording made on a test starts after the test body has run with the test's own settings, such as its `args`. The saved `play` includes neither.
+Tests added with `story.test()` (which Storybook turns on with `features: { experimentalTestSyntax: true }` in `.storybook/main.ts`) show up in the sidebar under their story, and you can record on them too. "Save to story" from a test saves to its parent story. By default, it saves a new story named after the test, copied from the parent (if a story with that name already exists, that story is updated instead). Type the parent's name to update the parent instead: its `play`, and its `args` if you changed any controls. Its tests run that `play` with those `args` before their own body. The addon never writes or changes `.test()` calls. A recording made on a test starts after the test body has run with the test's own settings, such as its `args`. The saved `play` includes neither.
 
 ### Warnings
 
