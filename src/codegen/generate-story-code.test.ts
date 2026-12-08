@@ -46,8 +46,9 @@ const exportsOf = (code: string) =>
 
 describe('generateStoryCode', () => {
 	test('copies the story under a name made from the given one', async () => {
-		const { storyCode, newStoryId } = await save('New fancy-story');
+		const { storyCode, newStoryId, created } = await save('New fancy-story');
 		expect(newStoryId).toBe('form--new-fancy-story');
+		expect(created).toBe(true);
 		expect(exportsOf(storyCode)).toEqual([
 			'Default',
 			'CustomName',
@@ -70,6 +71,39 @@ describe('generateStoryCode', () => {
 		const { storyCode, newStoryId } = await save('Default');
 		expect(newStoryId).toBe('form--default');
 		expect(exportsOf(storyCode)).toEqual(['Default', 'CustomName']);
+	});
+
+	test.each(['показывает форму', 'показать 2', 'delete', 'new', 'to -'])(
+		'rejects "%s", which leaves no export name, for a new story',
+		async (name) => {
+			await expect(save(name)).rejects.toThrow(`Cannot name a story "${name}"`);
+		},
+	);
+
+	test.each([
+		['customName', 'form--custom-name'],
+		['default', 'form--default'],
+	])('updates the story whose id "%s" would take', async (name, storyId) => {
+		const { storyCode, newStoryId, created } = await save(
+			name,
+			'form--custom-name',
+		);
+		expect(newStoryId).toBe(storyId);
+		expect(created).toBe(false);
+		expect(exportsOf(storyCode)).toEqual(['Default', 'CustomName']);
+	});
+
+	test('ignores spaces around the name', async () => {
+		const { storyCode, newStoryId } = await save(' New story ');
+		expect(newStoryId).toBe('form--new-story');
+		expect(exportsOf(storyCode)).toEqual(['Default', 'CustomName', 'NewStory']);
+	});
+
+	test('reports the story it updated when that is not the source story', async () => {
+		const { storyCode, newStoryId } = await save('My cool name');
+		expect(newStoryId).toBe('form--custom-name');
+		expect(exportsOf(storyCode)).toEqual(['Default', 'CustomName']);
+		expect(storyCode).toContain('userEvent.click(canvasElement)');
 	});
 
 	test('rejects a source story the file does not have', async () => {

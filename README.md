@@ -134,6 +134,10 @@ export default definePreview({
 });
 ```
 
+#### Recording on a test
+
+Tests added with `story.test()` show up in the sidebar under their story, and you can record on them too. "Save to story" from a test saves to its parent story. By default, it saves a new story named after the test, copied from the parent (if a story with that name already exists, that story is updated instead). Type the parent's name to update the parent instead: its `play`, and its `args` if you changed any controls. Its tests run that `play` with those `args` before their own body. The addon never writes or changes `.test()` calls. A recording made on a test starts after the test body has run with the test's own settings, such as its `args`. The saved `play` includes neither.
+
 ### Warnings
 
 The addon helps you write better tests by showing warnings when it detects potential improvements in your selectors. It

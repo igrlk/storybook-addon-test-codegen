@@ -1,5 +1,6 @@
 import { loadCsf } from 'storybook/internal/csf-tools';
 import { expect, test } from 'vitest';
+import { sourceStoryId } from '../data';
 import { describeFor } from './csf-tools-generation';
 import { generateStoryCode } from './generate-story-code';
 import type { GeneratedCode } from './interactions-to-code';
@@ -899,5 +900,109 @@ describeFor('estree', 'generateStoryCode refuses', () => {
 				csf: loadCsf(params.story, { makeTitle: () => 'story' }),
 			}),
 		).rejects.toThrow(params.error);
+	});
+});
+
+// A CSF Factories story with a `.test()`. Its test is its own sidebar entry,
+// `form--default:shows-the-form`, and a save from there goes to `Default`.
+const FACTORY_STORY_WITH_TEST = `import preview from '../.storybook/preview';
+import { expect } from 'storybook/test';
+import { Form } from './Form';
+
+const meta = preview.meta({ component: Form });
+
+export const Default = meta.story({ args: { label: 'Go' } });
+
+Default.test('shows the form', async ({ canvas }) => {
+    await expect(canvas.getByRole('textbox')).toBeVisible();
+});
+`;
+
+const TEST_ENTRY = {
+	id: 'form--default:shows-the-form',
+	type: 'story',
+	subtype: 'test',
+	parent: 'form--default',
+};
+
+const FROM_TEST_ENTRY_CASES = [
+	[
+		"Under the test's name, a copy of its parent story without the test",
+		{
+			storyName: 'shows the form',
+			result: `import preview from '../.storybook/preview';
+import { expect, userEvent, within } from 'storybook/test';
+import { Form } from './Form';
+
+const meta = preview.meta({ component: Form });
+
+export const Default = meta.story({ args: { label: 'Go' } });
+
+Default.test('shows the form', async ({ canvas }) => {
+    await expect(canvas.getByRole('textbox')).toBeVisible();
+});
+
+export const showsTheForm = meta.story({
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement.ownerDocument.body);
+        await userEvent.click(await canvas.findByRole('button'));
+    },
+});
+`,
+			newStoryId: 'form--shows-the-form',
+		},
+	],
+	[
+		"Under the parent story's name, the parent updated and its test kept",
+		{
+			storyName: 'Default',
+			result: `import preview from '../.storybook/preview';
+import { expect, userEvent, within } from 'storybook/test';
+import { Form } from './Form';
+
+const meta = preview.meta({ component: Form });
+
+export const Default = meta.story({
+    args: { label: 'Go' },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement.ownerDocument.body);
+        await userEvent.click(await canvas.findByRole('button'));
+    }
+});
+
+Default.test('shows the form', async ({ canvas }) => {
+    await expect(canvas.getByRole('textbox')).toBeVisible();
+});
+`,
+			newStoryId: 'form--default',
+		},
+	],
+] satisfies [
+	string,
+	{ storyName: string; result: string; newStoryId: string },
+][];
+
+describeFor('estree', 'generateStoryCode from a test entry', () => {
+	test.each(FROM_TEST_ENTRY_CASES)('%s', async (_, params) => {
+		const { storyCode, newStoryId } = await generateStoryCode({
+			saver: await loadStorySaver(),
+			code: {
+				imports: [{ text: "import { userEvent, within } from 'storybook/test';" }],
+				play: [
+					{ text: 'play: async ({ canvasElement }) => {' },
+					{ text: '\tconst canvas = within(canvasElement.ownerDocument.body);' },
+					{ text: "\tawait userEvent.click(await canvas.findByRole('button'));" },
+					{ text: '}' },
+				],
+			},
+			name: params.storyName,
+			args: '{}',
+			// The story a save from the test entry goes to; `SaveStory.test.tsx`
+			// checks the panel sends this.
+			csfId: sourceStoryId(TEST_ENTRY),
+			csf: loadCsf(FACTORY_STORY_WITH_TEST, { makeTitle: () => 'story' }),
+		});
+		expect(storyCode).toBe(params.result);
+		expect(newStoryId).toBe(params.newStoryId);
 	});
 });

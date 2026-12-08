@@ -1,5 +1,5 @@
 import { formatFileContent } from 'storybook/internal/common';
-import { storyNameFromExport, toId } from 'storybook/internal/csf';
+import { sanitize, storyNameFromExport, toId } from 'storybook/internal/csf';
 import type { CsfFile } from 'storybook/internal/csf-tools';
 import type { GeneratedCode } from './interactions-to-code';
 import type { StorySaver } from './story-saver';
@@ -7,6 +7,21 @@ import type { StorySaver } from './story-saver';
 // The body lines of a generated `play: async (...) => { ... }`, without the
 // first and last line, their trailing semicolon and one level of indent.
 const preparePlay = (play: string[]) => play.slice(1, -1).map(prepareLine);
+
+// Words a story's export name cannot be, in an ES module.
+const RESERVED_WORDS = new Set(
+	(
+		'await break case catch class const continue debugger default delete do ' +
+		'else enum export extends false finally for function if implements import ' +
+		'in instanceof interface let new null package private protected public ' +
+		'return static super switch this throw true try typeof var void while ' +
+		'with yield arguments eval'
+	).split(' '),
+);
+
+/** Whether `name` can be written as `export const <name> = ...`. */
+const isExportName = (name: string) =>
+	/^[A-Za-z_$][\w$]*$/.test(name) && !RESERVED_WORDS.has(name);
 
 const prepareLine = (line: string) => {
 	let result = line;
@@ -57,7 +72,8 @@ export const generateStoryCode = async ({
 		.replace(/[^a-z0-9-_ ]/gi, '')
 		.replaceAll(/([-_ ]+[a-z0-9])/gi, (match) =>
 			match.toUpperCase().replace(/[-_ ]/g, ''),
-		); // from https://github.com/storybookjs/storybook/blob/1fdd2d6c675b81269125af5027e45a357c09f1fa/code/addons/controls/src/SaveStory.tsx#L122
+		)
+		.trim(); // from https://github.com/storybookjs/storybook/blob/1fdd2d6c675b81269125af5027e45a357c09f1fa/code/addons/controls/src/SaveStory.tsx#L122
 
 	// Check if we're updating an existing story
 	const existingStoryToUpdate =
@@ -70,10 +86,26 @@ export const generateStoryCode = async ({
 			return false;
 		}) ||
 		// If no story with matching name property, look for a story by its export name
-		stories.find(([key]) => key === name || storyNameFromExport(key) === name);
+		stories.find(([key]) => key === name || storyNameFromExport(key) === name) ||
+		// Or one the new story's id would clash with, e.g. "disabled" for `Disabled`
+		stories.find(
+			([, story]) =>
+				newStoryName !== '' &&
+				story.id.split('--')[1] === sanitize(storyNameFromExport(newStoryName)),
+		);
 
+	// The cleanup above can leave something that is no export name, e.g. from a
+	// test's name in another script ("показать 2" leaves "2").
+	if (!existingStoryToUpdate && !isExportName(newStoryName)) {
+		throw new Error(
+			`Cannot name a story "${name}": use Latin letters and digits, starting with a letter.`,
+		);
+	}
+
+	// The story the save edits: the one matching the name, which need not be
+	// the source story, or the copy.
 	const newStoryId = existingStoryToUpdate
-		? toId(componentId, storyId)
+		? toId(componentId, existingStoryToUpdate[1].id.split('--')[1])
 		: toId(componentId, storyNameFromExport(newStoryName));
 
 	// Update the existing story in place, or a copy of the original under the new name
@@ -93,5 +125,7 @@ export const generateStoryCode = async ({
 	return {
 		storyCode: await formatFileContent('.', edits.print(newStoryName)),
 		newStoryId,
+		/** Whether the save made a new story, rather than updating one. */
+		created: !existingStoryToUpdate,
 	};
 };

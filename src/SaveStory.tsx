@@ -10,9 +10,11 @@ import {
 } from 'storybook/manager-api';
 import type { GeneratedCode } from './codegen/interactions-to-code';
 import { EVENTS } from './constants';
-import type {
-	SaveNewStoryRequestPayload,
-	SaveNewStoryResponsePayload,
+import {
+	type SaveNewStoryRequestPayload,
+	type SaveNewStoryResponsePayload,
+	afterSave,
+	sourceStoryId,
 } from './data';
 import {
 	DisabledButton,
@@ -146,7 +148,8 @@ export const SaveStoryButton = ({
 
 		const payload: SaveNewStoryRequestPayload = {
 			code,
-			csfId: storyData.id,
+			// A test entry saves to its parent story.
+			csfId: sourceStoryId(storyData),
 			importPath: storyData.importPath,
 			args: stringifyArgs(
 				'args' in storyData
@@ -170,7 +173,7 @@ export const SaveStoryButton = ({
 		}
 
 		try {
-			const { newStoryId } = await experimental_requestResponse<
+			const { newStoryId, created } = await experimental_requestResponse<
 				SaveNewStoryRequestPayload,
 				SaveNewStoryResponsePayload
 			>(
@@ -181,7 +184,8 @@ export const SaveStoryButton = ({
 				payload,
 			);
 
-			if (newStoryId === storyData.id) {
+			const { updatedInPlace, select } = afterSave(storyData, newStoryId);
+			if (updatedInPlace) {
 				setState('success');
 
 				setTimeout(() => {
@@ -192,16 +196,19 @@ export const SaveStoryButton = ({
 
 				api.addNotification({
 					id: 'create-new-story-file-success',
-					content: {
-						headline: 'Story file created',
-						subHeadline: `${name} was created`,
-					},
+					// Saving under another story's name updates that story.
+					content: created
+						? {
+								headline: 'Story file created',
+								subHeadline: `${name} was created`,
+							}
+						: { headline: 'Story updated', subHeadline: `${name} was updated` },
 					duration: 8_000,
 					icon: <CheckIcon />,
 				});
 			}
 
-			await trySelectNewStory(api.selectStory, newStoryId);
+			await trySelectNewStory(api.selectStory, select);
 		} catch (ex) {
 			console.error(ex);
 
