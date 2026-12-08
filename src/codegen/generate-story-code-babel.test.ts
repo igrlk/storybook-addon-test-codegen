@@ -531,7 +531,7 @@ const TEST_ENTRY = {
 
 const FROM_TEST_ENTRY_CASES = [
 	[
-		"Under the test's name, a copy of its parent story without the test",
+		"Under the test's name, a copy of its parent story, with its args, without the test",
 		{
 			storyName: 'shows the form',
 			result: `import preview from '../.storybook/preview';
@@ -547,6 +547,10 @@ Default.test('shows the form', async ({ canvas }) => {
 });
 
 export const showsTheForm = meta.story({
+    args: {
+        label: "Go"
+    },
+
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement.ownerDocument.body);
         await userEvent.click(await canvas.findByRole('button'));
@@ -678,6 +682,10 @@ export const Default = meta.story({ args: { label: 'Go' } });
 export const Disabled = Default.extend({ args: { disabled: true } });
 
 export const NewStory = Default.extend({
+  args: {
+    disabled: true
+  },
+
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement.ownerDocument.body);
     await userEvent.click(await canvas.findByRole('button'));
@@ -754,6 +762,10 @@ const Base = meta.story({ args: { label: 'Go' } });
 export const Disabled = Base.extend({ args: { disabled: true } });
 
 export const NewStory = Base.extend({
+  args: {
+    disabled: true
+  },
+
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement.ownerDocument.body);
     await userEvent.click(await canvas.findByRole('button'));
@@ -800,6 +812,10 @@ ${FACTORY_META}
 export const Default = meta.story({ 'name': 'First', args: { label: 'Go' } } as Story);
 
 export const NewStory = meta.story({
+  args: {
+    label: "Go"
+  },
+
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement.ownerDocument.body);
     await userEvent.click(await canvas.findByRole('button'));
@@ -830,7 +846,7 @@ export const Default = meta.story({
 		},
 	],
 	[
-		'New story keeps the args and name nested in its config',
+		'New story keeps its args and the name nested in its config',
 		{
 			storyName: 'NewStory',
 			csfId: 'form--default',
@@ -848,6 +864,10 @@ export const Default = meta.story({
 });
 
 export const NewStory = meta.story({
+    args: {
+        label: "Go"
+    },
+
     argTypes: {
         label: {
             name: "Label",
@@ -962,7 +982,7 @@ export const Default = meta.story(config);
 });
 
 describeFor('babel', 'generateStoryCode on CSF3 stories', () => {
-	test('a new story keeps the args and name nested in the story', async () => {
+	test('a new story keeps its args and the name nested in the story', async () => {
 		const { storyCode, newStoryId } = await generateStoryCode({
 			saver: await loadStorySaver(),
 			code: RECORDED_CODE,
@@ -994,6 +1014,10 @@ export const Default = {
 };
 
 export const NewStory = {
+    args: {
+        label: "Go"
+    },
+
     argTypes: {
         label: {
             name: "Label"

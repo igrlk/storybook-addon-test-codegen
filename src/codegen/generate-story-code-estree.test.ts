@@ -767,7 +767,7 @@ export const Secondary = { ...Primary, args: { primary: false } };
 
 export const NewStory = {
     ...Primary,
-    args: { ...Primary.args, label: 'Click' },
+    args: { primary: false, label: 'Click' },
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement.ownerDocument.body);
         await userEvent.click(await canvas.findByRole('button'));
@@ -927,7 +927,7 @@ const TEST_ENTRY = {
 
 const FROM_TEST_ENTRY_CASES = [
 	[
-		"Under the test's name, a copy of its parent story without the test",
+		"Under the test's name, a copy of its parent story, with its args, without the test",
 		{
 			storyName: 'shows the form',
 			result: `import preview from '../.storybook/preview';
@@ -943,10 +943,11 @@ Default.test('shows the form', async ({ canvas }) => {
 });
 
 export const showsTheForm = meta.story({
+    args: { label: 'Go' },
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement.ownerDocument.body);
         await userEvent.click(await canvas.findByRole('button'));
-    },
+    }
 });
 `,
 			newStoryId: 'form--shows-the-form',

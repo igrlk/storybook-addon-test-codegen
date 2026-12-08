@@ -4,11 +4,13 @@
 // `save-story-estree.ts` does the same there. This file can go when the
 // addon drops Storybook 10.
 //
-// Copied from storybook package
-// Except for "updatePlayInCsfFile" and "updateImportsInCsfFile", and
-// "duplicateStoryWithNewName", which also copies CSF Factories stories
-// ("factoryStoryCall", "ensureFactoryConfig") and removes only the story's
-// top-level args and name, where Storybook's copy removes them at any depth
+// Copied from storybook package, except for: "updatePlayInCsfFile" and
+// "updateImportsInCsfFile"; "updateArgsInCsfFile", rewritten to set the
+// changed args as top-level keys of the story's args, as the ESTree saver
+// does; and "duplicateStoryWithNewName", which also copies CSF Factories
+// stories ("factoryStoryCall", "ensureFactoryConfig") and keeps the story's
+// args, removing only its top-level name, where Storybook's copy removes both
+// at any depth
 
 import { parser, types as t, traverse } from 'storybook/internal/babel';
 import { type CsfFile, printCsf } from 'storybook/internal/csf-tools';
@@ -57,133 +59,106 @@ export function valueToAST<T>(literal: T): any {
 	}
 }
 
+/** The name of an object property's key, `label` or `'label'`, if static. */
+const keyName = (property: t.Node) =>
+	t.isObjectProperty(property) && !property.computed
+		? t.isIdentifier(property.key)
+			? property.key.name
+			: t.isStringLiteral(property.key)
+				? property.key.value
+				: undefined
+		: undefined;
+
+/** A key for `name`: `label`, or `'aria-label'` when it is no identifier. */
+const keyNode = (name: string) =>
+	t.isValidIdentifier(name) ? t.identifier(name) : t.stringLiteral(name);
+
+/**
+ * Sets the args the controls panel changed on a story, each as a top-level
+ * key of the story's `args` (matched written plain or quoted, through a type
+ * assertion), as the ESTree saver does. A story whose `args` is a variable gets
+ * `args: { ...variable }`; one without `args` that spreads another story gets
+ * `args: { ...Other.args }` after the spread, so the changed args win.
+ */
 export const updateArgsInCsfFile = async (
 	node: t.Node,
 	// biome-ignore lint/suspicious/noExplicitAny:
 	input: Record<string, any>,
 ) => {
-	let found = false;
-	const args = Object.fromEntries(
-		Object.entries(input).map(([k, v]) => {
-			return [k, valueToAST(v)];
-		}),
-	);
-
 	// detect CSF2 and throw
 	if (t.isArrowFunctionExpression(node) || t.isCallExpression(node)) {
 		throw new SaveStoryError('Updating a CSF2 story is not supported');
 	}
 
-	if (t.isObjectExpression(node)) {
-		const properties = node.properties;
-		const argsProperty = properties.find((property) => {
-			if (t.isObjectProperty(property)) {
-				const key = property.key;
-				return t.isIdentifier(key) && key.name === 'args';
-			}
-			return false;
-		});
-
-		if (argsProperty) {
-			if (t.isObjectProperty(argsProperty)) {
-				const a = argsProperty.value;
-				if (t.isObjectExpression(a)) {
-					for (const p of a.properties) {
-						if (t.isObjectProperty(p)) {
-							const key = p.key;
-							if (t.isIdentifier(key) && key.name in args) {
-								p.value = args[key.name];
-								delete args[key.name];
-							}
-						}
-					}
-
-					const remainder = Object.entries(args);
-					if (Object.keys(args).length) {
-						for (const [key, value] of remainder) {
-							a.properties.push(t.objectProperty(t.identifier(key), value));
-						}
-					}
-				}
-			}
-		} else {
-			if (Object.keys(args).length) {
-				properties.unshift(
-					t.objectProperty(
-						t.identifier('args'),
-						t.objectExpression(
-							Object.entries(args).map(([key, value]) =>
-								t.objectProperty(t.identifier(key), value),
-							),
-						),
-					),
-				);
-			}
-		}
+	const changed = Object.entries(input);
+	if (changed.length === 0) {
 		return;
 	}
 
-	traverse(node, {
-		ObjectExpression(path) {
-			if (found) {
-				return;
-			}
+	// The story's config: the node itself, or the first object in it.
+	let config = t.isObjectExpression(node) ? node : undefined;
+	if (!config) {
+		traverse(node, {
+			ObjectExpression(path) {
+				config ??= path.node;
+				path.stop();
+			},
+			noScope: true,
+		});
+	}
+	if (!config) {
+		return;
+	}
 
-			found = true;
-			const properties = path.get('properties');
-			const argsProperty = properties.find((property) => {
-				if (property.isObjectProperty()) {
-					const key = property.get('key');
-					return key.isIdentifier() && key.node.name === 'args';
-				}
-				return false;
-			});
+	const argsProperty = config.properties.find(
+		(property): property is t.ObjectProperty => keyName(property) === 'args',
+	);
+	let args: t.ObjectExpression;
+	if (argsProperty) {
+		const value = unwrap(argsProperty.value);
+		if (t.isObjectExpression(value)) {
+			args = value;
+		} else {
+			args = t.objectExpression([
+				t.spreadElement(argsProperty.value as t.Expression),
+			]);
+			argsProperty.value = args;
+			argsProperty.shorthand = false;
+		}
+	} else {
+		const spreads = config.properties.filter(
+			(property): property is t.SpreadElement =>
+				t.isSpreadElement(property) &&
+				(t.isIdentifier(property.argument) ||
+					t.isMemberExpression(property.argument)),
+		);
+		args = t.objectExpression(
+			spreads.map((spread) =>
+				t.spreadElement(
+					t.memberExpression(t.cloneNode(spread.argument), t.identifier('args')),
+				),
+			),
+		);
+		const property = t.objectProperty(t.identifier('args'), args);
+		if (spreads.length > 0) {
+			config.properties.push(property);
+		} else {
+			config.properties.unshift(property);
+		}
+	}
 
-			if (argsProperty) {
-				if (argsProperty.isObjectProperty()) {
-					const a = argsProperty.get('value');
-					if (a.isObjectExpression()) {
-						a.traverse({
-							ObjectProperty(p) {
-								const key = p.get('key');
-								if (key.isIdentifier() && key.node.name in args) {
-									p.get('value').replaceWith(args[key.node.name]);
-									delete args[key.node.name];
-								}
-							},
-							noScope: true,
-						});
-
-						const remainder = Object.entries(args);
-						if (Object.keys(args).length) {
-							for (const [key, value] of remainder) {
-								a.pushContainer(
-									'properties',
-									t.objectProperty(t.identifier(key), value),
-								);
-							}
-						}
-					}
-				}
-			} else {
-				if (Object.keys(args).length) {
-					path.unshiftContainer(
-						'properties',
-						t.objectProperty(
-							t.identifier('args'),
-							t.objectExpression(
-								Object.entries(args).map(([key, value]) =>
-									t.objectProperty(t.identifier(key), value),
-								),
-							),
-						),
-					);
-				}
-			}
-		},
-
-		noScope: true,
-	});
+	for (const [name, value] of changed) {
+		const existing = args.properties.find(
+			(property): property is t.ObjectProperty => keyName(property) === name,
+		);
+		if (existing) {
+			existing.value = valueToAST(value);
+			// `{ label }` would print as `{ "Go" }`.
+			existing.shorthand = false;
+		} else {
+			args.properties.push(t.objectProperty(keyNode(name), valueToAST(value)));
+		}
+	}
 };
 
 /**
@@ -301,8 +276,9 @@ export const duplicateStoryWithNewName = (
 		);
 	}
 
-	// Remove the story's own args and name, as the ESTree saver does: only the
-	// config's top-level ones, not e.g. an `argTypes` entry's `name`.
+	// Remove the story's own name, as the ESTree saver does: only the config's
+	// top-level one, not e.g. an `argTypes` entry's `name`. The copy keeps the
+	// story's args; the args the controls panel changed are set on top.
 	const config = factoryCall ? unwrap(factoryCall.arguments[0]) : init;
 	if (t.isObjectExpression(config)) {
 		config.properties = config.properties.filter(
@@ -310,13 +286,11 @@ export const duplicateStoryWithNewName = (
 				!(
 					t.isObjectProperty(property) &&
 					!property.computed &&
-					['args', 'name'].includes(
-						t.isIdentifier(property.key)
-							? property.key.name
-							: t.isStringLiteral(property.key)
-								? property.key.value
-								: '',
-					)
+					(t.isIdentifier(property.key)
+						? property.key.name
+						: t.isStringLiteral(property.key)
+							? property.key.value
+							: '') === 'name'
 				),
 		);
 	}

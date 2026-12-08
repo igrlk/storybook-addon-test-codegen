@@ -73,7 +73,7 @@ export const updateArgsInCsfFile = (
 	}
 };
 
-/** Copy a story without its `args` and `name` and export it as `newStoryName`. */
+/** Copy a story without its `name` and export it as `newStoryName`. It keeps the story's `args`. */
 export const duplicateStoryWithNewName = (
 	csf: CsfFile,
 	originalStoryName: string,
@@ -107,7 +107,7 @@ export const duplicateStoryWithNewName = (
 			? textOf(declarator.id.typeAnnotation)
 			: '';
 
-	// The copy is parsed on its own, so its `args` and `name` can be removed even after a spread,
+	// The copy is parsed on its own, so its `name` can be removed even after a spread,
 	// which csf-tools refuses to do on the story itself.
 	const copy = new SourceEditor(
 		`(${editor.source(outerSpan(declarator.init))})`,
@@ -122,10 +122,28 @@ export const duplicateStoryWithNewName = (
 	if (object?.type === 'ObjectExpression') {
 		const removed = object.properties.filter((property) => {
 			const key = staticKey(property);
-			return key === 'args' || key === 'name';
+			return key === 'name';
 		});
 		if (removed.length > 0) {
 			removeFromList(copy, objectList(copy, object), removed);
+		}
+		// The copy's args get the controls the user changed set on them, which
+		// needs an object: `args: baseArgs` becomes `args: { ...baseArgs }`.
+		const args = object.properties.find(
+			(property) => staticKey(property) === 'args',
+		);
+		if (
+			args?.type === 'Property' &&
+			args.kind === 'init' &&
+			!args.method &&
+			unwrapExpression(args.value)?.type !== 'ObjectExpression'
+		) {
+			if (args.shorthand) {
+				copy.edits.overwrite(args.start, args.end, 'args: { ...args }');
+			} else {
+				copy.edits.prependRight(args.value.start, '{ ...');
+				copy.edits.appendLeft(args.value.end, ' }');
+			}
 		}
 	}
 
