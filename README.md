@@ -192,3 +192,12 @@ pnpm start:storybook  # Runs both addon and Storybook in watch mode
 ```
 
 This command runs both the addon build (tsup) and Storybook in watch mode, so changes to the addon are automatically picked up by Storybook without manual restarts. However, the "Save to story" feature has historically not worked with this setup and we haven't been able to resolve this issue yet.
+
+### Tests
+
+```sh
+pnpm test          # Unit tests (Vitest)
+pnpm pr:check      # Everything CI runs: lint, unit tests, builds, and both e2e suites
+```
+
+There are two Playwright e2e suites. `pnpm pr:check:e2e` serves a static Storybook build on port 6006 and runs `e2e/`. `pnpm test:e2e:dev` runs `e2e/dev-server/`: it starts a Storybook dev server on a free port and drives "Save to story" end to end, from recording to the file the server writes. It saves into `src/examples/FactoryForm.stories.tsx` and restores the file after each test. Both need the addon and its CSS built first (`pnpm build && pnpm tailwind`), and the static suite also needs `pnpm build-storybook`.

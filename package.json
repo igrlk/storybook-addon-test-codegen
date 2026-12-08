@@ -52,6 +52,7 @@
 		"test:watch": "vitest",
 		"test:e2e": "npx playwright test",
 		"test:e2e:ui": "npx playwright test --ui",
+		"test:e2e:dev": "npx playwright test --config playwright.dev.config.ts",
 		"test:e2e:codegen": "npx playwright codegen",
 		"prerelease": "zx scripts/prepublish-checks.js",
 		"release": "npm run build && auto shipit",
@@ -63,7 +64,7 @@
 		"tailwind": "tailwindcss -i ./src/tailwind.css -o ./.storybook/tailwind.css",
 		"tailwind:watch": "pnpm tailwind -- --watch",
 		"tsc": "tsc --noEmit",
-		"pr:check": "npx concurrently \"pnpm check\" \"pnpm test\" \"pnpm build\" \"pnpm tailwind\" && pnpm build-storybook && pnpm pr:check:e2e",
+		"pr:check": "npx concurrently \"pnpm check\" \"pnpm test\" \"pnpm build\" \"pnpm tailwind\" && pnpm build-storybook && pnpm pr:check:e2e && pnpm test:e2e:dev",
 		"pr:check:e2e": "npx concurrently -k -s first -n \"SB,TEST\" -c \"magenta,blue\" \"http-server storybook-static --port 6006 --silent\" \"npx wait-on tcp:127.0.0.1:6006 && pnpm test:e2e\""
 	},
 	"devDependencies": {
