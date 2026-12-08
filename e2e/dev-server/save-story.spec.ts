@@ -92,9 +92,9 @@ const record = async (page: Page, entryId: string) => {
 // The server answers a save after writing the file and waiting up to 3 s for
 // the story to render again, and only then does the panel say how it went.
 const RESPONSE = { timeout: 15_000 };
-// After that the panel selects the saved story, retrying for up to 5 s while
+// After that the panel selects the saved story, retrying for up to 20 s while
 // Storybook indexes it (`trySelectNewStory`); allow for all of that.
-const NAVIGATION = { timeout: 15_000 };
+const NAVIGATION = { timeout: 30_000 };
 
 const save = async (page: Page, name: string) => {
 	await page.getByPlaceholder('Type story name').fill(name);

@@ -2,7 +2,7 @@ import { CheckIcon } from '@storybook/icons';
 import { dequal as deepEqual } from 'dequal';
 // biome-ignore lint/correctness/noUnusedImports: Must be here for react@19 and non-react projects support
 import React from 'react';
-import { type ChangeEvent, useEffect, useState } from 'react';
+import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import type { Args } from 'storybook/internal/types';
 import {
 	experimental_requestResponse,
@@ -126,11 +126,31 @@ export const SaveStoryView = ({
 export const SaveStoryButton = ({
 	code,
 	turnOffRecording,
+	isRecording,
 }: {
 	code: GeneratedCode;
 	turnOffRecording: () => void;
+	isRecording: boolean;
 }) => {
 	const api = useStorybookApi();
+
+	// Opening a saved story can wait on Storybook for a while; these tell it
+	// the user has moved on: saved again, started recording again, or reset
+	// the recording, which unmounts this button.
+	const mounted = useRef(true);
+	const latestSave = useRef(0);
+	const recordingStarts = useRef(0);
+	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+		};
+	}, []);
+	useEffect(() => {
+		if (isRecording) {
+			recordingStarts.current += 1;
+		}
+	}, [isRecording]);
 
 	const [name, setName] = useState('');
 	const [state, setState] = useState<
@@ -145,6 +165,9 @@ export const SaveStoryButton = ({
 
 	const saveStory = async () => {
 		setState('creating');
+		latestSave.current += 1;
+		const save = latestSave.current;
+		const recordingStartsAtSave = recordingStarts.current;
 
 		const payload: SaveNewStoryRequestPayload = {
 			code,
@@ -172,6 +195,8 @@ export const SaveStoryButton = ({
 			return;
 		}
 
+		// The story to open once the save is done.
+		let saved: string | undefined;
 		try {
 			const { newStoryId, created } = await experimental_requestResponse<
 				SaveNewStoryRequestPayload,
@@ -185,6 +210,7 @@ export const SaveStoryButton = ({
 			);
 
 			const { updatedInPlace, select } = afterSave(storyData, newStoryId);
+			saved = select;
 			if (updatedInPlace) {
 				setState('success');
 
@@ -207,8 +233,6 @@ export const SaveStoryButton = ({
 					icon: <CheckIcon />,
 				});
 			}
-
-			await trySelectNewStory(api.selectStory, select);
 		} catch (ex) {
 			console.error(ex);
 
@@ -230,6 +254,32 @@ export const SaveStoryButton = ({
 		} finally {
 			turnOffRecording();
 		}
+
+		if (saved === undefined) {
+			return;
+		}
+		// The save is done whatever happens here: opening the story only waits
+		// for Storybook to index it, unless the user has moved on meanwhile.
+		const opened = await trySelectNewStory(
+			api.selectStory,
+			saved,
+			() =>
+				mounted.current &&
+				latestSave.current === save &&
+				recordingStarts.current === recordingStartsAtSave &&
+				api.getCurrentStoryData()?.id === storyData.id,
+		);
+		if (opened === 'gave-up') {
+			api.addNotification({
+				id: 'open-saved-story',
+				content: {
+					headline: 'Story saved',
+					subHeadline: `Open ${name} from the sidebar`,
+				},
+				duration: 8_000,
+				icon: <CheckIcon />,
+			});
+		}
 	};
 
 	const isDevelopment =
@@ -248,19 +298,38 @@ export const SaveStoryButton = ({
 	);
 };
 
+/**
+ * How long the panel keeps trying to select a saved story. `selectStory`
+ * throws until Storybook has indexed the story the save wrote, which takes
+ * longer on a cold dev server or a busy machine; giving up early reported
+ * "Failed to save story" for a save that worked.
+ */
+const SELECT_STORY_ATTEMPTS = 40;
+const SELECT_STORY_RETRY_MS = 500;
+
+/**
+ * Selects `storyId` once Storybook has indexed it, and says how that went:
+ * `selected`; `stopped` without selecting once `stillWanted` turned false,
+ * e.g. the user opened another story while waiting, so a late retry doesn't
+ * take them away from it; or `gave-up` when Storybook never had it.
+ */
 export async function trySelectNewStory(
 	selectStory: (id: string) => Promise<void> | void,
 	storyId: string,
-	attempt = 1,
-): Promise<void> {
-	if (attempt > 10) {
-		throw new Error('We could not select the new story. Please try again.');
+	stillWanted: () => boolean = () => true,
+): Promise<'selected' | 'stopped' | 'gave-up'> {
+	for (let attempt = 1; attempt <= SELECT_STORY_ATTEMPTS; attempt++) {
+		if (!stillWanted()) {
+			return 'stopped';
+		}
+		try {
+			await selectStory(storyId);
+			return 'selected';
+		} catch {
+			if (attempt < SELECT_STORY_ATTEMPTS) {
+				await new Promise((resolve) => setTimeout(resolve, SELECT_STORY_RETRY_MS));
+			}
+		}
 	}
-
-	try {
-		await selectStory(storyId);
-	} catch (e) {
-		await new Promise((resolve) => setTimeout(resolve, 500));
-		return trySelectNewStory(selectStory, storyId, attempt + 1);
-	}
+	return 'gave-up';
 }

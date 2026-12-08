@@ -246,7 +246,11 @@ export const InteractionRecorder = () => {
 			onToggleAsserting={toggleAsserting}
 			onReset={resetInteractions}
 			saveButton={
-				<SaveStoryButton code={code} turnOffRecording={turnOffRecording} />
+				<SaveStoryButton
+					code={code}
+					turnOffRecording={turnOffRecording}
+					isRecording={isRecording}
+				/>
 			}
 		/>
 	);
