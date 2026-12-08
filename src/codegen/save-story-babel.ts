@@ -5,7 +5,10 @@
 // addon drops Storybook 10.
 //
 // Copied from storybook package
-// Except for "updatePlayInCsfFile" and "updateImportsInCsfFile"
+// Except for "updatePlayInCsfFile" and "updateImportsInCsfFile", and
+// "duplicateStoryWithNewName", which also copies CSF Factories stories
+// ("factoryStoryCall", "ensureFactoryConfig") and removes only the story's
+// top-level args and name, where Storybook's copy removes them at any depth
 
 import { parser, types as t, traverse } from 'storybook/internal/babel';
 import { type CsfFile, printCsf } from 'storybook/internal/csf-tools';
@@ -190,6 +193,72 @@ export const updateArgsInCsfFile = async (
 type In = Omit<ReturnType<CsfFile['parse']>, '_storyExports'> & {
 	_ast: t.File;
 	_storyExports: Record<string, t.VariableDeclarator | t.FunctionDeclaration>;
+	/** Set when the meta is a CSF Factories `preview.meta(...)`. */
+	_metaIsFactory?: boolean;
+	/** The variable the factory meta is assigned to, e.g. `meta`. */
+	_metaVariableName?: string;
+};
+
+/** `node` without the type assertions and parentheses around it. */
+const unwrap = (node: t.Node | null | undefined) => {
+	let inner = node;
+	while (
+		t.isTSAsExpression(inner) ||
+		t.isTSSatisfiesExpression(inner) ||
+		t.isTSNonNullExpression(inner) ||
+		t.isTypeCastExpression(inner) ||
+		t.isParenthesizedExpression(inner)
+	) {
+		inner = inner.expression;
+	}
+	return inner;
+};
+
+/**
+ * The call that makes `init` a CSF Factories story: `meta.story(...)` on the
+ * file's meta, or `Story.extend(...)` on another story. Any other call
+ * (`Template.bind({})`) is a CSF2 story.
+ */
+const factoryStoryCall = (csfFile: In, init: t.Node | null | undefined) => {
+	const call = unwrap(init);
+	if (
+		!csfFile._metaIsFactory ||
+		!t.isCallExpression(call) ||
+		!t.isMemberExpression(call.callee) ||
+		!t.isIdentifier(call.callee.object) ||
+		!t.isIdentifier(call.callee.property)
+	) {
+		return undefined;
+	}
+	const { object, property } = call.callee;
+	return (property.name === 'story' &&
+		object.name === csfFile._metaVariableName) ||
+		property.name === 'extend'
+		? call
+		: undefined;
+};
+
+/**
+ * The edits find a story's first object expression, which for a CSF
+ * Factories story is its config, `meta.story({ ... })`. Gives a story without
+ * a config an empty one, so the edits have somewhere to go, and refuses a
+ * config that is not an object literal, which they cannot edit.
+ */
+const ensureFactoryConfig = (csfFile: In, exportName: string, node: t.Node) => {
+	const call = t.isVariableDeclarator(node)
+		? factoryStoryCall(csfFile, node.init)
+		: undefined;
+	if (!call) {
+		return;
+	}
+	const config = unwrap(call.arguments[0]);
+	if (!config) {
+		call.arguments.push(t.objectExpression([]));
+	} else if (!t.isObjectExpression(config)) {
+		throw new SaveStoryError(
+			`Cannot edit the story ${exportName}: its config is not an object literal`,
+		);
+	}
 };
 
 export const duplicateStoryWithNewName = (
@@ -216,32 +285,50 @@ export const duplicateStoryWithNewName = (
 				path.node.name = newStoryName;
 			}
 		},
-		ObjectProperty(path) {
-			const key = path.get('key');
-			// Remove args and name properties when duplicating a story
-			if (
-				key.isIdentifier() &&
-				(key.node.name === 'args' || key.node.name === 'name')
-			) {
-				path.remove();
-			}
-		},
 
 		noScope: true,
 	});
 
 	// detect CSF2 and throw
+	const init = unwrap(cloned.init);
+	const factoryCall = factoryStoryCall(csfFile, init);
 	if (
-		t.isArrowFunctionExpression(cloned.init) ||
-		t.isCallExpression(cloned.init)
+		t.isArrowFunctionExpression(init) ||
+		(t.isCallExpression(init) && !factoryCall)
 	) {
 		throw new SaveStoryError(
 			'Creating a new story based on a CSF2 story is not supported',
 		);
 	}
 
+	// Remove the story's own args and name, as the ESTree saver does: only the
+	// config's top-level ones, not e.g. an `argTypes` entry's `name`.
+	const config = factoryCall ? unwrap(factoryCall.arguments[0]) : init;
+	if (t.isObjectExpression(config)) {
+		config.properties = config.properties.filter(
+			(property) =>
+				!(
+					t.isObjectProperty(property) &&
+					!property.computed &&
+					['args', 'name'].includes(
+						t.isIdentifier(property.key)
+							? property.key.name
+							: t.isStringLiteral(property.key)
+								? property.key.value
+								: '',
+					)
+				),
+		);
+	}
+
 	traverse(csfFile._ast, {
 		Program(path) {
+			// `export const Form` next to `import { Form }` would not parse.
+			if (path.scope.hasOwnBinding(newStoryName)) {
+				throw new SaveStoryError(
+					`Cannot create the story ${newStoryName}: the file already declares ${newStoryName}`,
+				);
+			}
 			path.pushContainer(
 				'body',
 				t.exportNamedDeclaration(t.variableDeclaration('const', [cloned])),
@@ -410,8 +497,11 @@ export const babelStorySaver: StorySaver = {
 		const csf = parsed as In;
 		// The copies a save made, which `csf._storyExports` does not list.
 		const copies = new Map<string, t.VariableDeclarator>();
-		const storyNode = (exportName: string): t.Node =>
-			copies.get(exportName) ?? csf._storyExports[exportName];
+		const storyNode = (exportName: string): t.Node => {
+			const node = copies.get(exportName) ?? csf._storyExports[exportName];
+			ensureFactoryConfig(csf, exportName, node);
+			return node;
+		};
 
 		return {
 			duplicateStory(originalExportName, newExportName) {
