@@ -4,8 +4,13 @@
 // `save-story-estree.ts` does the same there. This file can go when the
 // addon drops Storybook 10.
 //
-// Copied from storybook package
-// Except for "updatePlayInCsfFile" and "updateImportsInCsfFile"
+// Copied from storybook package, except for: "updatePlayInCsfFile" and
+// "updateImportsInCsfFile"; "updateArgsInCsfFile", rewritten to set the
+// changed args as top-level keys of the story's args, as the ESTree saver
+// does; and "duplicateStoryWithNewName", which also copies CSF Factories
+// stories ("factoryStoryCall", "ensureFactoryConfig") and keeps the story's
+// args, removing only its top-level name, where Storybook's copy removes both
+// at any depth
 
 import { parser, types as t, traverse } from 'storybook/internal/babel';
 import { type CsfFile, printCsf } from 'storybook/internal/csf-tools';
@@ -54,133 +59,106 @@ export function valueToAST<T>(literal: T): any {
 	}
 }
 
+/** The name of an object property's key, `label` or `'label'`, if static. */
+const keyName = (property: t.Node) =>
+	t.isObjectProperty(property) && !property.computed
+		? t.isIdentifier(property.key)
+			? property.key.name
+			: t.isStringLiteral(property.key)
+				? property.key.value
+				: undefined
+		: undefined;
+
+/** A key for `name`: `label`, or `'aria-label'` when it is no identifier. */
+const keyNode = (name: string) =>
+	t.isValidIdentifier(name) ? t.identifier(name) : t.stringLiteral(name);
+
+/**
+ * Sets the args the controls panel changed on a story, each as a top-level
+ * key of the story's `args` (matched written plain or quoted, through a type
+ * assertion), as the ESTree saver does. A story whose `args` is a variable gets
+ * `args: { ...variable }`; one without `args` that spreads another story gets
+ * `args: { ...Other.args }` after the spread, so the changed args win.
+ */
 export const updateArgsInCsfFile = async (
 	node: t.Node,
 	// biome-ignore lint/suspicious/noExplicitAny:
 	input: Record<string, any>,
 ) => {
-	let found = false;
-	const args = Object.fromEntries(
-		Object.entries(input).map(([k, v]) => {
-			return [k, valueToAST(v)];
-		}),
-	);
-
 	// detect CSF2 and throw
 	if (t.isArrowFunctionExpression(node) || t.isCallExpression(node)) {
 		throw new SaveStoryError('Updating a CSF2 story is not supported');
 	}
 
-	if (t.isObjectExpression(node)) {
-		const properties = node.properties;
-		const argsProperty = properties.find((property) => {
-			if (t.isObjectProperty(property)) {
-				const key = property.key;
-				return t.isIdentifier(key) && key.name === 'args';
-			}
-			return false;
-		});
-
-		if (argsProperty) {
-			if (t.isObjectProperty(argsProperty)) {
-				const a = argsProperty.value;
-				if (t.isObjectExpression(a)) {
-					for (const p of a.properties) {
-						if (t.isObjectProperty(p)) {
-							const key = p.key;
-							if (t.isIdentifier(key) && key.name in args) {
-								p.value = args[key.name];
-								delete args[key.name];
-							}
-						}
-					}
-
-					const remainder = Object.entries(args);
-					if (Object.keys(args).length) {
-						for (const [key, value] of remainder) {
-							a.properties.push(t.objectProperty(t.identifier(key), value));
-						}
-					}
-				}
-			}
-		} else {
-			if (Object.keys(args).length) {
-				properties.unshift(
-					t.objectProperty(
-						t.identifier('args'),
-						t.objectExpression(
-							Object.entries(args).map(([key, value]) =>
-								t.objectProperty(t.identifier(key), value),
-							),
-						),
-					),
-				);
-			}
-		}
+	const changed = Object.entries(input);
+	if (changed.length === 0) {
 		return;
 	}
 
-	traverse(node, {
-		ObjectExpression(path) {
-			if (found) {
-				return;
-			}
+	// The story's config: the node itself, or the first object in it.
+	let config = t.isObjectExpression(node) ? node : undefined;
+	if (!config) {
+		traverse(node, {
+			ObjectExpression(path) {
+				config ??= path.node;
+				path.stop();
+			},
+			noScope: true,
+		});
+	}
+	if (!config) {
+		return;
+	}
 
-			found = true;
-			const properties = path.get('properties');
-			const argsProperty = properties.find((property) => {
-				if (property.isObjectProperty()) {
-					const key = property.get('key');
-					return key.isIdentifier() && key.node.name === 'args';
-				}
-				return false;
-			});
+	const argsProperty = config.properties.find(
+		(property): property is t.ObjectProperty => keyName(property) === 'args',
+	);
+	let args: t.ObjectExpression;
+	if (argsProperty) {
+		const value = unwrap(argsProperty.value);
+		if (t.isObjectExpression(value)) {
+			args = value;
+		} else {
+			args = t.objectExpression([
+				t.spreadElement(argsProperty.value as t.Expression),
+			]);
+			argsProperty.value = args;
+			argsProperty.shorthand = false;
+		}
+	} else {
+		const spreads = config.properties.filter(
+			(property): property is t.SpreadElement =>
+				t.isSpreadElement(property) &&
+				(t.isIdentifier(property.argument) ||
+					t.isMemberExpression(property.argument)),
+		);
+		args = t.objectExpression(
+			spreads.map((spread) =>
+				t.spreadElement(
+					t.memberExpression(t.cloneNode(spread.argument), t.identifier('args')),
+				),
+			),
+		);
+		const property = t.objectProperty(t.identifier('args'), args);
+		if (spreads.length > 0) {
+			config.properties.push(property);
+		} else {
+			config.properties.unshift(property);
+		}
+	}
 
-			if (argsProperty) {
-				if (argsProperty.isObjectProperty()) {
-					const a = argsProperty.get('value');
-					if (a.isObjectExpression()) {
-						a.traverse({
-							ObjectProperty(p) {
-								const key = p.get('key');
-								if (key.isIdentifier() && key.node.name in args) {
-									p.get('value').replaceWith(args[key.node.name]);
-									delete args[key.node.name];
-								}
-							},
-							noScope: true,
-						});
-
-						const remainder = Object.entries(args);
-						if (Object.keys(args).length) {
-							for (const [key, value] of remainder) {
-								a.pushContainer(
-									'properties',
-									t.objectProperty(t.identifier(key), value),
-								);
-							}
-						}
-					}
-				}
-			} else {
-				if (Object.keys(args).length) {
-					path.unshiftContainer(
-						'properties',
-						t.objectProperty(
-							t.identifier('args'),
-							t.objectExpression(
-								Object.entries(args).map(([key, value]) =>
-									t.objectProperty(t.identifier(key), value),
-								),
-							),
-						),
-					);
-				}
-			}
-		},
-
-		noScope: true,
-	});
+	for (const [name, value] of changed) {
+		const existing = args.properties.find(
+			(property): property is t.ObjectProperty => keyName(property) === name,
+		);
+		if (existing) {
+			existing.value = valueToAST(value);
+			// `{ label }` would print as `{ "Go" }`.
+			existing.shorthand = false;
+		} else {
+			args.properties.push(t.objectProperty(keyNode(name), valueToAST(value)));
+		}
+	}
 };
 
 /**
@@ -190,6 +168,72 @@ export const updateArgsInCsfFile = async (
 type In = Omit<ReturnType<CsfFile['parse']>, '_storyExports'> & {
 	_ast: t.File;
 	_storyExports: Record<string, t.VariableDeclarator | t.FunctionDeclaration>;
+	/** Set when the meta is a CSF Factories `preview.meta(...)`. */
+	_metaIsFactory?: boolean;
+	/** The variable the factory meta is assigned to, e.g. `meta`. */
+	_metaVariableName?: string;
+};
+
+/** `node` without the type assertions and parentheses around it. */
+const unwrap = (node: t.Node | null | undefined) => {
+	let inner = node;
+	while (
+		t.isTSAsExpression(inner) ||
+		t.isTSSatisfiesExpression(inner) ||
+		t.isTSNonNullExpression(inner) ||
+		t.isTypeCastExpression(inner) ||
+		t.isParenthesizedExpression(inner)
+	) {
+		inner = inner.expression;
+	}
+	return inner;
+};
+
+/**
+ * The call that makes `init` a CSF Factories story: `meta.story(...)` on the
+ * file's meta, or `Story.extend(...)` on another story. Any other call
+ * (`Template.bind({})`) is a CSF2 story.
+ */
+const factoryStoryCall = (csfFile: In, init: t.Node | null | undefined) => {
+	const call = unwrap(init);
+	if (
+		!csfFile._metaIsFactory ||
+		!t.isCallExpression(call) ||
+		!t.isMemberExpression(call.callee) ||
+		!t.isIdentifier(call.callee.object) ||
+		!t.isIdentifier(call.callee.property)
+	) {
+		return undefined;
+	}
+	const { object, property } = call.callee;
+	return (property.name === 'story' &&
+		object.name === csfFile._metaVariableName) ||
+		property.name === 'extend'
+		? call
+		: undefined;
+};
+
+/**
+ * The edits find a story's first object expression, which for a CSF
+ * Factories story is its config, `meta.story({ ... })`. Gives a story without
+ * a config an empty one, so the edits have somewhere to go, and refuses a
+ * config that is not an object literal, which they cannot edit.
+ */
+const ensureFactoryConfig = (csfFile: In, exportName: string, node: t.Node) => {
+	const call = t.isVariableDeclarator(node)
+		? factoryStoryCall(csfFile, node.init)
+		: undefined;
+	if (!call) {
+		return;
+	}
+	const config = unwrap(call.arguments[0]);
+	if (!config) {
+		call.arguments.push(t.objectExpression([]));
+	} else if (!t.isObjectExpression(config)) {
+		throw new SaveStoryError(
+			`Cannot edit the story ${exportName}: its config is not an object literal`,
+		);
+	}
 };
 
 export const duplicateStoryWithNewName = (
@@ -216,32 +260,49 @@ export const duplicateStoryWithNewName = (
 				path.node.name = newStoryName;
 			}
 		},
-		ObjectProperty(path) {
-			const key = path.get('key');
-			// Remove args and name properties when duplicating a story
-			if (
-				key.isIdentifier() &&
-				(key.node.name === 'args' || key.node.name === 'name')
-			) {
-				path.remove();
-			}
-		},
 
 		noScope: true,
 	});
 
 	// detect CSF2 and throw
+	const init = unwrap(cloned.init);
+	const factoryCall = factoryStoryCall(csfFile, init);
 	if (
-		t.isArrowFunctionExpression(cloned.init) ||
-		t.isCallExpression(cloned.init)
+		t.isArrowFunctionExpression(init) ||
+		(t.isCallExpression(init) && !factoryCall)
 	) {
 		throw new SaveStoryError(
 			'Creating a new story based on a CSF2 story is not supported',
 		);
 	}
 
+	// Remove the story's own name, as the ESTree saver does: only the config's
+	// top-level one, not e.g. an `argTypes` entry's `name`. The copy keeps the
+	// story's args; the args the controls panel changed are set on top.
+	const config = factoryCall ? unwrap(factoryCall.arguments[0]) : init;
+	if (t.isObjectExpression(config)) {
+		config.properties = config.properties.filter(
+			(property) =>
+				!(
+					t.isObjectProperty(property) &&
+					!property.computed &&
+					(t.isIdentifier(property.key)
+						? property.key.name
+						: t.isStringLiteral(property.key)
+							? property.key.value
+							: '') === 'name'
+				),
+		);
+	}
+
 	traverse(csfFile._ast, {
 		Program(path) {
+			// `export const Form` next to `import { Form }` would not parse.
+			if (path.scope.hasOwnBinding(newStoryName)) {
+				throw new SaveStoryError(
+					`Cannot create the story ${newStoryName}: the file already declares ${newStoryName}`,
+				);
+			}
 			path.pushContainer(
 				'body',
 				t.exportNamedDeclaration(t.variableDeclaration('const', [cloned])),
@@ -410,8 +471,11 @@ export const babelStorySaver: StorySaver = {
 		const csf = parsed as In;
 		// The copies a save made, which `csf._storyExports` does not list.
 		const copies = new Map<string, t.VariableDeclarator>();
-		const storyNode = (exportName: string): t.Node =>
-			copies.get(exportName) ?? csf._storyExports[exportName];
+		const storyNode = (exportName: string): t.Node => {
+			const node = copies.get(exportName) ?? csf._storyExports[exportName];
+			ensureFactoryConfig(csf, exportName, node);
+			return node;
+		};
 
 		return {
 			duplicateStory(originalExportName, newExportName) {

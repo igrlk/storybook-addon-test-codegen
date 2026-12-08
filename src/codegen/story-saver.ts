@@ -7,7 +7,7 @@ import type { CsfFile } from 'storybook/internal/csf-tools';
  * for the ESTree ones. `generateStoryCode` decides what to edit; these do it.
  */
 export interface StoryFileEdits {
-	/** Exports a copy of a story, without its `args` and `name`, under a new name. */
+	/** Exports a copy of a story, with its `args` but without its `name`, under a new name. */
 	duplicateStory(originalExportName: string, newExportName: string): void;
 	/** Sets the args the controls panel sent, as JSON, on a story. */
 	setArgs(exportName: string, args: string): void | Promise<void>;

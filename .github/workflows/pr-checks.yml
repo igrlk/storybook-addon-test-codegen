@@ -33,8 +33,9 @@ jobs:
   # The dev dependencies are on Storybook 11. This job runs the checks on the
   # Storybook 10 releases the addon supports: the lowest one, which has the
   # components the panel uses, and the latest. There the unit tests cover the
-  # Babel saver (save-story-babel.ts), and e2e covers the panel and its
-  # tooltips. The addon is built before the swap, as it is published: built on
+  # Babel saver (save-story-babel.ts), e2e covers the panel and its
+  # tooltips, and the dev-server e2e saves through the Babel saver end to end.
+  # The addon is built before the swap, as it is published: built on
   # Storybook 11.
   storybook-10:
     runs-on: ubuntu-24.04
@@ -70,6 +71,9 @@ jobs:
 
       - name: E2E tests
         run: pnpm pr:check:e2e
+
+      - name: Dev-server E2E tests
+        run: pnpm test:e2e:dev
 
       - name: Upload Playwright report
         uses: actions/upload-artifact@v4

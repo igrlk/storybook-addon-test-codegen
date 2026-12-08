@@ -32,7 +32,7 @@ export const experimental_serverChannel = async (
 					makeTitle: (userTitle: string) => userTitle || 'myTitle',
 				});
 
-				const { storyCode, newStoryId } = await generateStoryCode({
+				const { storyCode, newStoryId, created } = await generateStoryCode({
 					// The save steps for the installed csf-tools; Node caches the import.
 					saver: await loadStorySaver(),
 					csf,
@@ -55,7 +55,7 @@ export const experimental_serverChannel = async (
 				channel.emit(EVENTS.SAVE_NEW_STORY_RESPONSE, {
 					id,
 					success: true,
-					payload: { newStoryId },
+					payload: { newStoryId, created },
 					error: null,
 				} satisfies ResponseData<SaveNewStoryResponsePayload>);
 			} catch (error) {

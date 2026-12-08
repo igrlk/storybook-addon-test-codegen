@@ -42,10 +42,10 @@ addons.register(ADDON_ID, (api) => {
 				return;
 			}
 
+			// `SaveStoryButton` selects the saved story: the new one, or the entry
+			// the user is on after an in-place update, which for a test is not the
+			// story the server saved.
 			api.resetStoryArgs(story);
-			if (data.payload.newStoryId) {
-				api.selectStory(data.payload.newStoryId);
-			}
 		},
 	);
 
